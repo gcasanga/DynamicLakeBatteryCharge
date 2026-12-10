@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "identifier": "com.gcasanga.plugins.battery-charge",
+  "name": "Battery Charge",
+  "version": "1.1.0",
+  "developerName": "gcasanga",
+  "description": "Live battery charging progress in DynamicLake with color-coded thresholds (red 0-10%, yellow 11-60%, green 61-99%), shown only while charging below 100%.",
+  "executable": "battery-charge",
+  "arguments": [],
+  "icon": "icon.png",
+  "autoStart": true,
+  "lake": {
+    "size": "small",
+    "clickLake": false,
+    "glance": {
+      "systemImage": "bolt.fill",
+      "temporary": true
+    }
+  },
+  "settings": [
+    {
+      "id": "compactStyle",
+      "type": "select",
+      "title": "Compact Indicator",
+      "description": "What to display on the right side of the notch while charging.",
+      "systemImage": "bolt.circle.fill",
+      "tint": "green",
+      "options": [
+        {
+          "title": "Ring with Percentage",
+          "systemImage": "gauge.with.dots.needle.67percent"
+        },
+        {
+          "title": "Progress Ring",
+          "systemImage": "circle.dashed"
+        },
+        {
+          "title": "Percentage",
+          "systemImage": "percent"
+        }
+      ],
+      "default": "Ring with Percentage"
+    },
+    {
+      "id": "showSneakPeekOnConnect",
+      "type": "switch",
+      "title": "Sneak Peek on Connect",
+      "description": "Briefly open the Sneak Peek when plugging in the charger.",
+      "systemImage": "sparkles",
+      "tint": "yellow",
+      "default": true
+    },
+    {
+      "id": "priority",
+      "type": "select",
+      "title": "Island Priority",
+      "description": "Low priority yields the main island to music and moves to the side capsule.",
+      "systemImage": "square.stack.3d.up.fill",
+      "tint": "blue",
+      "options": [
+        {
+          "title": "Normal",
+          "systemImage": "bolt.fill"
+        },
+        {
+          "title": "Low",
+          "systemImage": "capsule.portrait.fill"
+        }
+      ],
+      "default": "Normal"
+    }
+  ]
+}
