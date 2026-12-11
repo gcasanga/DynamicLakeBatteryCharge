@@ -1,5 +1,7 @@
 # Battery Charge — DynamicLake Plugin
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-gcasanga-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gcasanga)
+
 ![Compact Live Activity](screenshots/live-activity.png)
 ![Sneak Peek](screenshots/sneak-peek.png)
 
@@ -60,6 +62,12 @@ This compiles a universal binary (`arm64` + `x86_64`) into `BatteryCharge.dynami
 1. Descarga y descomprime `BatteryCharge-1.1.0.zip` (o ejecuta `./build.sh`).
 2. Abre **DynamicLake Pro / Playground → Settings → Plugins → Install Local**.
 3. Selecciona la carpeta `BatteryCharge.dynamiclakeplugin`.
+
+## Support / Apoyar
+
+If you find this plugin useful, consider supporting its development:
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-gcasanga-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/gcasanga)
 
 ## License
 
