@@ -1,5 +1,8 @@
 # Battery Charge — DynamicLake Plugin
 
+![Compact Live Activity](screenshots/live-activity.png)
+![Sneak Peek](screenshots/sneak-peek.png)
+
 Live macOS battery charging indicator for [DynamicLake](https://www.dynamiclake.com) built with the official **JSON Plugin API** (`DynamicLakeKit`). Automatically localizes live text to **English** or **Spanish** based on your macOS system language.
 
 ---
