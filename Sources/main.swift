@@ -839,7 +839,15 @@ final class BatteryChargeController {
 
     private func handleIncoming(_ msg: [String: Any]) {
         guard let type = msg["type"] as? String else { return }
-        if type == "lakeOpened" {
+        if type == "error" {
+            stateQueue.async {
+                if self.isActivityActive {
+                    self.isActivityActive = false
+                    self.lastSentLiveKey = nil
+                    self.sync(forceResend: true)
+                }
+            }
+        } else if type == "lakeOpened" {
             stateQueue.async {
                 self.isLakeVisible = true
                 if self.caps.supportsLake, let state = self.lastSentState, state.shouldShow {

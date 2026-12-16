@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "identifier": "com.gcasanga.plugins.battery-charge",
   "name": "Battery Charge",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "developerName": "gcasanga",
   "description": "Live battery charging progress in DynamicLake with color-coded thresholds (red 0-10%, yellow 11-60%, green 61-99%), shown only while charging below 100%.",
   "executable": "battery-charge",
