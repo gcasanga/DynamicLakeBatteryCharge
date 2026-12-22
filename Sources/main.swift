@@ -17,6 +17,8 @@ enum L10n {
 
     static var activityTitle: String { isSpanish ? "Batería" : "Battery" }
     static var charging: String { isSpanish ? "Cargando" : "Charging" }
+    static var fullyCharged: String { isSpanish ? "Carga completa" : "Fully Charged" }
+    static var pluggedIn: String { isSpanish ? "Conectado a corriente" : "Plugged In" }
     static var batteryCharging: String { isSpanish ? "Cargando batería" : "Charging Battery" }
     static var remaining: String { isSpanish ? "restantes" : "left" }
     static var calculating: String { isSpanish ? "Calculando tiempo restante..." : "Calculating time remaining..." }
@@ -68,6 +70,12 @@ struct BatteryState: Equatable {
     }
 
     var sneakPeekCenterText: String {
+        if isCharged || percent >= 100 {
+            return L10n.fullyCharged
+        }
+        if !isCharging && isACPower {
+            return L10n.pluggedIn
+        }
         if let timeStr = formattedTimeRemaining {
             return "\(L10n.charging) · \(timeStr)"
         }
@@ -95,6 +103,7 @@ struct BatteryState: Equatable {
 struct PluginSettings: Equatable {
     var compactStyle: String = "Ring with Percentage"
     var showSneakPeekOnConnect: Bool = true
+    var showBriefAlertAt100: Bool = true
     var priority: String = "Normal"
 
     var apiPriority: String {
@@ -253,6 +262,9 @@ final class SettingsStore {
         if let show = env["DYNAMICLAKE_SETTING_SHOW_SNEAK_PEEK_ON_CONNECT"] {
             settings.showSneakPeekOnConnect = (show == "1" || show.lowercased() == "true")
         }
+        if let alert100 = env["DYNAMICLAKE_SETTING_SHOW_BRIEF_ALERT_AT_100"] {
+            settings.showBriefAlertAt100 = (alert100 == "1" || alert100.lowercased() == "true")
+        }
         if let prio = env["DYNAMICLAKE_SETTING_PRIORITY"], !prio.isEmpty {
             settings.priority = prio
         }
@@ -283,6 +295,9 @@ final class SettingsStore {
         }
         if let show = values["showSneakPeekOnConnect"] as? Bool {
             updated.showSneakPeekOnConnect = show
+        }
+        if let alert100 = values["showBriefAlertAt100"] as? Bool {
+            updated.showBriefAlertAt100 = alert100
         }
         if let prio = values["priority"] as? String {
             updated.priority = prio
@@ -786,6 +801,10 @@ final class BatteryChargeController {
     private var lastSentLiveKey: String?
     private var lastSentLakeKey: String?
     private var lastSentSettings: PluginSettings?
+    private var previousACPower: Bool?
+    private var briefConnectUntil: Date?
+    private var briefDismissWorkItem: DispatchWorkItem?
+    private var delayedSneakWorkItem: DispatchWorkItem?
     private var isLakeVisible = false
     private var isStopping = false
 
@@ -829,6 +848,8 @@ final class BatteryChargeController {
     func shutdown() {
         stateQueue.sync {
             isStopping = true
+            briefDismissWorkItem?.cancel()
+            delayedSneakWorkItem?.cancel()
             if isActivityActive && client.isConnected {
                 _ = client.send(PayloadBuilder.dismissCommand(requestID: nextRequestID("dismiss")))
                 isActivityActive = false
@@ -890,6 +911,36 @@ final class BatteryChargeController {
         sync(forceResend: forceResend)
     }
 
+    private func scheduleDelayedSneakPeek(state: BatteryState, settings: PluginSettings) {
+        guard settings.showSneakPeekOnConnect && caps.supportsPresentSneakPeek else { return }
+        delayedSneakWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, !self.isStopping, self.isActivityActive, self.client.isConnected else { return }
+            var cmd = PayloadBuilder.updateCommand(
+                requestID: self.nextRequestID("sneak"),
+                state: state,
+                settings: settings,
+                caps: self.caps,
+                includeLayoutChanges: false
+            )
+            cmd["presentSneakPeek"] = 3
+            _ = self.client.send(cmd)
+        }
+        delayedSneakWorkItem = work
+        stateQueue.asyncAfter(deadline: .now() + 0.30, execute: work)
+    }
+
+    private func scheduleBriefDismiss(after seconds: Double) {
+        briefDismissWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, !self.isStopping else { return }
+            self.briefConnectUntil = nil
+            self.sync(forceResend: false)
+        }
+        briefDismissWorkItem = work
+        stateQueue.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
     private func sync(forceResend: Bool) {
         guard !isStopping else { return }
         if !client.isConnected {
@@ -900,23 +951,42 @@ final class BatteryChargeController {
         let state = BatteryReader.read()
         let settings = settingsStore.current
         let settingsChanged = (lastSentSettings != nil && lastSentSettings != settings)
-        let liveKey = "\(state.percent)|\(state.tintColor)|\(state.sneakPeekCenterText)|\(settings.compactStyle)|\(settings.priority)"
+
+        // Detect fresh plug-in transition (Battery -> AC Power) while already at 100% / fully charged
+        let justPluggedIn = (previousACPower == false && state.isACPower == true)
+        if !state.isACPower {
+            briefConnectUntil = nil
+            briefDismissWorkItem?.cancel()
+        } else if justPluggedIn && !state.shouldShow && settings.showBriefAlertAt100 {
+            briefConnectUntil = Date().addingTimeInterval(3.5)
+            scheduleBriefDismiss(after: 3.6)
+        }
+        previousACPower = state.isACPower
+
+        let inBriefConnectWindow = (briefConnectUntil != nil && Date() < briefConnectUntil! && state.isACPower)
+        let shouldDisplay = state.shouldShow || inBriefConnectWindow
+
+        let liveKey = "\(state.percent)|\(state.tintColor)|\(state.sneakPeekCenterText)|\(settings.compactStyle)|\(settings.priority)|\(inBriefConnectWindow)"
         let lakeKey = "\(state.percent)|\(state.tintColor)|\(state.lakeSubtitleText)"
 
-        if state.shouldShow {
+        if shouldDisplay {
             if !isActivityActive {
-                let cmd = PayloadBuilder.createCommand(
+                var cmd = PayloadBuilder.createCommand(
                     requestID: nextRequestID("create"),
                     state: state,
                     settings: settings,
                     caps: caps,
-                    autoPresentSneakPeek: true
+                    autoPresentSneakPeek: false
                 )
+                if inBriefConnectWindow {
+                    cmd["priority"] = "high"
+                }
                 if client.send(cmd) {
                     isActivityActive = true
                     lastSentState = state
                     lastSentLiveKey = liveKey
                     lastSentSettings = settings
+                    scheduleDelayedSneakPeek(state: state, settings: settings)
                     if caps.supportsLake {
                         if client.send(PayloadBuilder.lakeCommand(requestID: nextRequestID("lake"), state: state)) {
                             lastSentLakeKey = lakeKey
@@ -945,6 +1015,7 @@ final class BatteryChargeController {
                 lastSentState = state
             }
         } else {
+            delayedSneakWorkItem?.cancel()
             if isActivityActive {
                 let cmd = PayloadBuilder.dismissCommand(requestID: nextRequestID("dismiss"))
                 _ = client.send(cmd)
