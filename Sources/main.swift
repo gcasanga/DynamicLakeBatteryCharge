@@ -805,6 +805,8 @@ final class BatteryChargeController {
     private var briefConnectUntil: Date?
     private var briefDismissWorkItem: DispatchWorkItem?
     private var delayedSneakWorkItem: DispatchWorkItem?
+    private var errorBackoffSeconds: Double = 2.0
+    private var errorRetryWorkItem: DispatchWorkItem?
     private var isLakeVisible = false
     private var isStopping = false
 
@@ -834,14 +836,18 @@ final class BatteryChargeController {
 
     func powerSourceChanged() {
         stateQueue.async {
-            self.sync(forceResend: false)
+            autoreleasepool {
+                self.sync(forceResend: false)
+            }
         }
     }
 
     func periodicTick() {
         stateQueue.async {
-            let settingsChanged = self.settingsStore.reloadIfChanged()
-            self.sync(forceResend: settingsChanged)
+            autoreleasepool {
+                let settingsChanged = self.settingsStore.reloadIfChanged()
+                self.sync(forceResend: settingsChanged)
+            }
         }
     }
 
@@ -850,6 +856,7 @@ final class BatteryChargeController {
             isStopping = true
             briefDismissWorkItem?.cancel()
             delayedSneakWorkItem?.cancel()
+            errorRetryWorkItem?.cancel()
             if isActivityActive && client.isConnected {
                 _ = client.send(PayloadBuilder.dismissCommand(requestID: nextRequestID("dismiss")))
                 isActivityActive = false
@@ -860,13 +867,35 @@ final class BatteryChargeController {
 
     private func handleIncoming(_ msg: [String: Any]) {
         guard let type = msg["type"] as? String else { return }
+        if type == "ok" || type == "response" {
+            stateQueue.async { self.errorBackoffSeconds = 2.0 }
+            return
+        }
         if type == "error" {
+            let reqID = (msg["requestID"] as? String) ?? ""
+            let errText = ((msg["error"] as? String) ?? "").lowercased()
+            let isMissingActivityError = reqID.hasPrefix("update-") && (
+                errText.contains("not found") ||
+                errText.contains("unknown") ||
+                errText.contains("no active") ||
+                errText.contains("does not exist")
+            )
+            guard isMissingActivityError else { return }
+
             stateQueue.async {
-                if self.isActivityActive {
-                    self.isActivityActive = false
-                    self.lastSentLiveKey = nil
-                    self.sync(forceResend: true)
+                guard !self.isStopping, self.isActivityActive else { return }
+                self.isActivityActive = false
+                self.lastSentLiveKey = nil
+                self.errorRetryWorkItem?.cancel()
+                let delay = self.errorBackoffSeconds
+                self.errorBackoffSeconds = min(60.0, self.errorBackoffSeconds * 2.0)
+                let retry = DispatchWorkItem { [weak self] in
+                    autoreleasepool {
+                        self?.sync(forceResend: true)
+                    }
                 }
+                self.errorRetryWorkItem = retry
+                self.stateQueue.asyncAfter(deadline: .now() + delay, execute: retry)
             }
         } else if type == "lakeOpened" {
             stateQueue.async {
@@ -886,6 +915,8 @@ final class BatteryChargeController {
         stateQueue.async {
             guard !self.isStopping else { return }
             self.isActivityActive = false
+            self.errorRetryWorkItem?.cancel()
+            self.errorBackoffSeconds = 2.0
             self.lastSentState = nil
             self.lastSentLiveKey = nil
             self.lastSentLakeKey = nil
